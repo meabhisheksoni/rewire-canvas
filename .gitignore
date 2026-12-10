@@ -1,0 +1,28 @@
+# Dependencies (stored in /tmp on Cloud Shell and symlinked)
+node_modules
+node_modules/
+app/node_modules
+app/node_modules/
+
+# Expo & Native build artifacts
+.expo/
+app/.expo/
+dist/
+app/dist/
+web-build/
+app/web-build/
+android/
+app/android/
+ios/
+app/ios/
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+*.orig.*
+
+# TypeScript / Caches / OS
+*.tsbuildinfo
+.DS_Store
+*.log
