@@ -450,11 +450,14 @@ export function CanvasCalendar({
   const cellHeight = Math.max(MOTION_TOKENS.spacing.cellMinHeight, 62);
   const sheetHeight = 84 + grid.weeks.length * (cellHeight + 6);
 
-  const paperUniforms = useDerivedValue(() => ({
-    u_resolution: [cardWidth, sheetHeight],
-    u_baseColor: hexToRgbTuple(palette.paper),
-    u_seed: 7,
-  }));
+  const paperUniforms = useMemo(
+    () => ({
+      u_resolution: [cardWidth, sheetHeight],
+      u_baseColor: hexToRgbTuple(palette.paper),
+      u_seed: 7,
+    }),
+    [cardWidth, sheetHeight, palette.paper]
+  );
 
   const handleCellTap = (cell: CalendarGridCell) => {
     if (cell.isFuture || !cell.isoDate) return;
