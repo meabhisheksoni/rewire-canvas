@@ -1,34 +1,47 @@
-import { StyleSheet, Text, View } from 'react-native';
-import { DAYLIGHT_PALETTE } from '../src/theme/tokens';
+import React from 'react';
+import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { Redirect } from 'expo-router';
+import { useApp } from '../src/state/AppProvider.tsx';
+import { OnboardingScreen } from '../src/modules/onboarding/OnboardingScreen.tsx';
+import { getThemePalette } from '../src/theme/tokens.ts';
 
-export default function CanvasHomePlaceholder() {
-  return (
-    <View style={styles.container}>
-      <Text style={styles.title}>Rewire Canvas</Text>
-      <Text style={styles.subtitle}>
-        Local-first painterly habit studio — M1 Core Engine Ready
-      </Text>
-    </View>
-  );
+export default function EntryScreen() {
+  const { state, completeOnboarding } = useApp();
+  const palette = getThemePalette(state.themeMode);
+
+  if (!state.initialized) {
+    return (
+      <View style={[styles.loading, { backgroundColor: palette.paper }]}>
+        <ActivityIndicator size="large" color={palette.emerald} />
+        <Text style={[styles.loadingText, { color: palette.inkSecondary }]}>
+          Preparing your sketchbook studio...
+        </Text>
+      </View>
+    );
+  }
+
+  if (!state.onboardingCompleted) {
+    return (
+      <OnboardingScreen
+        themeMode={state.themeMode}
+        onComplete={completeOnboarding}
+      />
+    );
+  }
+
+  return <Redirect href="/(tabs)" />;
 }
 
 const styles = StyleSheet.create({
-  container: {
+  loading: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: DAYLIGHT_PALETTE.paper,
+    gap: 12,
     padding: 24,
   },
-  title: {
-    fontSize: 28,
-    fontWeight: '700',
-    color: DAYLIGHT_PALETTE.inkPrimary,
-    marginBottom: 8,
-  },
-  subtitle: {
+  loadingText: {
     fontSize: 15,
-    color: DAYLIGHT_PALETTE.inkSecondary,
-    textAlign: 'center',
+    fontWeight: '500',
   },
 });
