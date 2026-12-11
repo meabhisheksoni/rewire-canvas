@@ -2,6 +2,7 @@ import React from 'react';
 import { View } from 'react-native';
 import { useApp } from '../../src/state/AppProvider.tsx';
 import { SoundStudio } from '../../src/modules/audio/SoundStudio.tsx';
+import { resolveBundledAudioAsset } from '../../src/modules/audio/assetMap.ts';
 import { getThemePalette } from '../../src/theme/tokens.ts';
 
 export default function SoundStudioTabScreen() {
@@ -13,6 +14,7 @@ export default function SoundStudioTabScreen() {
       <SoundStudio
         themeMode={state.themeMode}
         affirmations={state.affirmations}
+        resolveAudioAsset={resolveBundledAudioAsset}
         onPipMoodChange={setPipMood}
       />
     </View>
