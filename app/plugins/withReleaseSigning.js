@@ -111,7 +111,7 @@ def rewireHasReleaseKeystore = rewireUploadStoreFile != null
 def rewireResolvedStoreFile = rewireHasReleaseKeystore ? file(rewireUploadStoreFile) : null
 def rewireIsBundleReleaseRequested = gradle.startParameter.taskNames.any {
     def task = it.toLowerCase()
-    task.contains('bundlerelease') || task.contains('releasebundle') || task == 'bundle' || task.endsWith(':bundle')
+    task == 'bundlerelease' || task.endsWith(':bundlerelease') || task == 'bundle' || task.endsWith(':bundle')
 }
 `;
 
@@ -130,10 +130,10 @@ const TASK_GRAPH_GUARD = `
 gradle.taskGraph.whenReady { taskGraph ->
     def rewireTaskNames = taskGraph.allTasks.collect { it.name.toLowerCase() }
     def rewireIsBundleRelease = rewireTaskNames.any {
-        it.contains('bundlerelease') || it.contains('releasebundle')
+        it == 'bundlerelease' || it == 'packagereleasebundle' || it == 'signreleasebundle'
     }
     def rewireIsApkRelease = rewireTaskNames.any {
-        it.contains('assemblerelease') || it == 'packagerelease' || it == 'validatesigningrelease'
+        it == 'assemblerelease' || it == 'packagerelease' || it == 'validatesigningrelease'
     }
 
     if (rewireIsBundleRelease && !rewireHasReleaseKeystore) {
