@@ -1,4 +1,4 @@
-name: Build Android APK
+name: Build Android APK & Play Store AAB
 
 on:
   push:
@@ -6,15 +6,16 @@ on:
   workflow_dispatch:
     inputs:
       build_type:
-        description: 'release (Standalone debug-signed APK) or debug (Metro Live APK)'
+        description: 'Build target: release-apk, release-aab (Play Store), or debug-apk (Metro Live)'
         required: true
-        default: 'release'
+        default: 'release-apk'
         type: choice
         options:
-          - release
-          - debug
+          - release-apk
+          - release-aab
+          - debug-apk
       test_only:
-        description: 'Run JS/TS verification tests without building APK'
+        description: 'Run JS/TS verification tests without building native Android artifacts'
         required: false
         default: false
         type: boolean
@@ -63,31 +64,102 @@ jobs:
           npx tsc --noEmit
           npm test
 
-      - name: Generate Android Native Project (Expo CNG Prebuild)
+      - name: Generate Android Native Project & Verify Brand Resources
         if: inputs.test_only != true
         working-directory: app
-        run: npx expo prebuild --platform android --no-install
+        run: |
+          set -euo pipefail
+          npx expo prebuild --platform android --clean --no-install
 
-      - name: Build Standalone Android APK
+          # Expo SDK 55 converts PNG icons to WebP in mipmap-* (accept .webp or .png)
+          if [ ! -f android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.webp ] && [ ! -f android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png ]; then
+            echo "::error::Missing android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.webp (or .png) after expo prebuild"
+            exit 1
+          fi
+          if [ ! -f android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml ]; then
+            echo "::error::Missing adaptive icon descriptor android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml"
+            exit 1
+          fi
+          if [ ! -f android/app/src/main/res/drawable-xxxhdpi/splashscreen_logo.png ]; then
+            echo "::error::Missing android/app/src/main/res/drawable-xxxhdpi/splashscreen_logo.png after expo prebuild"
+            exit 1
+          fi
+          grep -q "REWIRE_UPLOAD_STORE_FILE" android/app/build.gradle
+
+      - name: Build Signed Android Artifact (APK / Play Store AAB)
         if: inputs.test_only != true
         working-directory: app/android
         env:
-          BUILD_TYPE: ${{ inputs.build_type || 'release' }}
+          BUILD_TYPE: ${{ inputs.build_type || 'release-apk' }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
+          set -euo pipefail
           chmod +x ./gradlew
-          if [ "$BUILD_TYPE" = "debug" ]; then
-            ./gradlew assembleDebug --no-daemon -PreactNativeArchitectures=arm64-v8a
-            APK=$(find app/build/outputs/apk/debug -maxdepth 2 -name '*.apk' | head -n 1)
-          else
-            ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=arm64-v8a
-            APK=$(find app/build/outputs/apk/release -maxdepth 2 -name '*.apk' | head -n 1)
+          trap 'rm -f /tmp/rewire-release.keystore' EXIT
+
+          HAS_KEYSTORE=false
+          if [ -n "${ANDROID_KEYSTORE_BASE64:-}" ]; then
+            if [ -z "${ANDROID_KEYSTORE_PASSWORD:-}" ] || [ -z "${ANDROID_KEY_ALIAS:-}" ] || [ -z "${ANDROID_KEY_PASSWORD:-}" ]; then
+              echo "::error::ANDROID_KEYSTORE_BASE64 is configured, but ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, or ANDROID_KEY_PASSWORD is missing. See docs/legal/PLAY-STORE-RELEASE.md."
+              exit 1
+            fi
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\n\r ' | base64 -d > /tmp/rewire-release.keystore
+            chmod 600 /tmp/rewire-release.keystore
+            export REWIRE_UPLOAD_STORE_FILE="/tmp/rewire-release.keystore"
+            export REWIRE_UPLOAD_STORE_PASSWORD="$ANDROID_KEYSTORE_PASSWORD"
+            export REWIRE_UPLOAD_KEY_ALIAS="$ANDROID_KEY_ALIAS"
+            export REWIRE_UPLOAD_KEY_PASSWORD="$ANDROID_KEY_PASSWORD"
+            HAS_KEYSTORE=true
           fi
-          cp "$APK" "$GITHUB_WORKSPACE/rewire-canvas.apk"
+
+          case "$BUILD_TYPE" in
+            release-aab)
+              if [ "$HAS_KEYSTORE" != "true" ]; then
+                echo "::error::Play Store AAB build requires GitHub Secrets: ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, and ANDROID_KEY_PASSWORD. Generate an upload keystore and configure secrets per docs/legal/PLAY-STORE-RELEASE.md."
+                exit 1
+              fi
+              ./gradlew bundleRelease --no-daemon -PreactNativeArchitectures=arm64-v8a,armeabi-v7a
+              AAB=$(find app/build/outputs/bundle/release -maxdepth 2 -name '*.aab' | head -n 1)
+              test -n "$AAB" && test -f "$AAB"
+              cp "$AAB" "$GITHUB_WORKSPACE/rewire-canvas.aab"
+              ;;
+            release-apk)
+              if [ "$HAS_KEYSTORE" != "true" ]; then
+                echo "ANDROID_KEYSTORE_BASE64 is not set; allowing debug-signed preview APK (REWIRE_BUILD_ALLOW_DEBUG_SIGNING=true)."
+                export REWIRE_BUILD_ALLOW_DEBUG_SIGNING="true"
+              fi
+              ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=arm64-v8a
+              APK=$(find app/build/outputs/apk/release -maxdepth 2 -name '*.apk' | head -n 1)
+              test -n "$APK" && test -f "$APK"
+              cp "$APK" "$GITHUB_WORKSPACE/rewire-canvas.apk"
+              ;;
+            debug-apk)
+              ./gradlew assembleDebug --no-daemon -PreactNativeArchitectures=arm64-v8a
+              APK=$(find app/build/outputs/apk/debug -maxdepth 2 -name '*.apk' | head -n 1)
+              test -n "$APK" && test -f "$APK"
+              cp "$APK" "$GITHUB_WORKSPACE/rewire-canvas.apk"
+              ;;
+            *)
+              echo "::error::Unsupported build_type '$BUILD_TYPE' (expected release-apk, release-aab, or debug-apk)."
+              exit 1
+              ;;
+          esac
 
       - name: Upload APK Artifact
-        if: inputs.test_only != true
+        if: inputs.test_only != true && inputs.build_type != 'release-aab'
         uses: actions/upload-artifact@v4
         with:
           name: rewire-canvas-apk
           path: rewire-canvas.apk
           retention-days: 5
+
+      - name: Upload Play Store AAB Artifact
+        if: inputs.test_only != true && inputs.build_type == 'release-aab'
+        uses: actions/upload-artifact@v4
+        with:
+          name: rewire-canvas-aab
+          path: rewire-canvas.aab
+          retention-days: 14
