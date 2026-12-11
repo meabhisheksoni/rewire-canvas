@@ -228,7 +228,7 @@ function applyReleaseSigningGradle(contents) {
     releaseTypeBlock.closeBraceIndex
   );
   const releaseSigningLine =
-    'signingConfig (rewireHasReleaseKeystore || !rewireAllowDebugSigning || rewireIsBundleReleaseRequested) ? signingConfigs.release : signingConfigs.debug';
+    'signingConfig((rewireHasReleaseKeystore || !rewireAllowDebugSigning || rewireIsBundleReleaseRequested) ? signingConfigs.release : signingConfigs.debug)';
   const existingSigningLineRegex = /^([ \t]*)signingConfig\s+[^\r\n]+$/m;
 
   let nextReleaseBody;
